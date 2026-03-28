@@ -1,46 +1,34 @@
-"""
-Silver layer: Data cleaning and deduplication
-Read from Bronze, remove duplicates, and filter nulls
-"""
+from utils.spark_session import get_spark
+from pyspark.sql.functions import col
+from utils.schema_registry import get_table_path, get_checkpoint_path
+from utils.checkpoint import load_checkpoint, save_checkpoint
 
-from pyspark.sql import SparkSession
-from utils.logger import log_info, log_error
-from utils.schema_registry import get_table_path
+def run(spark):
+    table = "events_cleaned"
+    source = "events_raw"
 
-BRONZE_TABLE = get_table_path("events_raw")
-SILVER_TABLE = get_table_path("events_cleaned")
+    checkpoint_path = get_checkpoint_path(table)
+
+    df = spark.read.table(get_table_path(source))
+
+    checkpoint = load_checkpoint(spark, checkpoint_path)
+
+    if checkpoint:
+        df = df.filter(col("timestamp") > checkpoint["last_value"])
+
+    df = df.dropDuplicates().filter(col("id").isNotNull())
+
+    if df.rdd.isEmpty():
+        print("No new data")
+        return
+
+    df.writeTo(get_table_path(table)) \
+        .using("iceberg") \
+        .append()
+
+    save_checkpoint(df, checkpoint_path, "timestamp")
 
 
-def run(spark: SparkSession) -> None:
-    """
-    Clean and deduplicate data from Bronze table.
-    
-    Args:
-        spark: SparkSession instance
-    """
-    try:
-        log_info(f"Starting Silver layer transformation from {BRONZE_TABLE}")
-        
-        # Read from Bronze table
-        df = spark.read.table(BRONZE_TABLE)
-        log_info(f"Successfully read {df.count()} records from Bronze table")
-        
-        # Drop duplicates
-        df = df.dropDuplicates()
-        log_info(f"After deduplication: {df.count()} records")
-        
-        # Filter rows where id is not null
-        df = df.filter(df.id.isNotNull())
-        log_info(f"After filtering null IDs: {df.count()} records")
-        
-        # Write to Iceberg Silver table
-        df.writeTo(SILVER_TABLE) \
-            .using("iceberg") \
-            .mode("overwrite") \
-            .saveAsTable(SILVER_TABLE)
-        
-        log_info(f"Successfully wrote data to Silver table: {SILVER_TABLE}")
-        
-    except Exception as e:
-        log_error(f"Error in Silver layer transformation: {str(e)}")
-        raise
+if __name__ == "__main__":
+    spark = get_spark()
+    run(spark)

@@ -1,42 +1,31 @@
-"""
-Bronze layer: Raw data ingestion
-Read CSV from S3 and write to Iceberg Bronze table
-"""
+from utils.spark_session import get_spark
+from utils.schema_registry import get_table_path, get_source, get_checkpoint_path
+from utils.checkpoint import load_checkpoint, save_checkpoint
+from pyspark.sql.functions import col
 
-from pyspark.sql import SparkSession
-from utils.logger import log_info, log_error
-from utils.schema_registry import get_table_path, get_source
+def run(spark):
+    table = "events_raw"
+    checkpoint_path = get_checkpoint_path(table)
 
-BRONZE_TABLE = get_table_path("events_raw")
-RAW_CSV_PATH = get_source("events_raw")
+    df = spark.read.option("header", True).csv(get_source(table))
+
+    checkpoint = load_checkpoint(spark, checkpoint_path)
+
+    if checkpoint:
+        last_value = checkpoint["last_value"]
+        df = df.filter(col("timestamp") > last_value)
+
+    if df.rdd.isEmpty():
+        print("No new data")
+        return
+
+    df.writeTo(get_table_path(table)) \
+      .using("iceberg") \
+      .append()
+
+    save_checkpoint(df, checkpoint_path, "timestamp")
 
 
-def run(spark: SparkSession) -> None:
-    """
-    Ingest raw CSV data from S3 and write to Iceberg Bronze table.
-    
-    Args:
-        spark: SparkSession instance
-    """
-    try:
-        log_info(f"Starting Bronze layer ingestion from {RAW_CSV_PATH}")
-        
-        # Read CSV from S3
-        df = spark.read \
-            .option("header", "true") \
-            .option("inferSchema", "true") \
-            .csv(RAW_CSV_PATH)
-        
-        log_info(f"Successfully read {df.count()} records from {RAW_CSV_PATH}")
-        
-        # Write to Iceberg Bronze table
-        df.writeTo(BRONZE_TABLE) \
-            .using("iceberg") \
-            .mode("overwrite") \
-            .saveAsTable(BRONZE_TABLE)
-        
-        log_info(f"Successfully wrote data to Bronze table: {BRONZE_TABLE}")
-        
-    except Exception as e:
-        log_error(f"Error in Bronze layer ingestion: {str(e)}")
-        raise
+if __name__ == "__main__":
+    spark = get_spark()
+    run(spark)

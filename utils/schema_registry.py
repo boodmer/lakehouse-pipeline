@@ -5,6 +5,12 @@ Centralized table registry for lakehouse
 - Simple but production-ready
 """
 
+CHECKPOINT_BASE = "s3a://lakehouse/checkpoints"
+
+
+def get_checkpoint_path(table_key: str):
+    return f"{CHECKPOINT_BASE}/{table_key}/"
+
 CATALOG = "my_catalog"
 
 TABLES = {

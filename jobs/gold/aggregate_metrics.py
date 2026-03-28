@@ -1,46 +1,34 @@
-"""
-Gold layer: Business metrics aggregation
-Read from Silver and create aggregated metrics
-"""
+from utils.spark_session import get_spark
+from pyspark.sql.functions import count, col
+from utils.schema_registry import get_table_path, get_checkpoint_path
+from utils.checkpoint import load_checkpoint, save_checkpoint
 
-from pyspark.sql import SparkSession
-from pyspark.sql.functions import count
-from utils.logger import log_info, log_error
-from utils.schema_registry import get_table_path
+def run(spark):
+    table = "events_metrics"
+    source = "events_cleaned"
 
-SILVER_TABLE = get_table_path("events_cleaned")
-GOLD_TABLE = get_table_path("events_metrics")
+    checkpoint_path = get_checkpoint_path(table)
+
+    df = spark.read.table(get_table_path(source))
+
+    checkpoint = load_checkpoint(spark, checkpoint_path)
+
+    if checkpoint:
+        df = df.filter(col("timestamp") > checkpoint["last_value"])
+
+    if df.rdd.isEmpty():
+        print("No new data")
+        return
+
+    agg = df.groupBy("event_date").agg(count("*").alias("total"))
+
+    agg.writeTo(get_table_path(table)) \
+        .using("iceberg") \
+        .append()
+
+    save_checkpoint(df, checkpoint_path, "timestamp")
 
 
-def run(spark: SparkSession) -> None:
-    """
-    Aggregate metrics from Silver table.
-    
-    Args:
-        spark: SparkSession instance
-    """
-    try:
-        log_info(f"Starting Gold layer aggregation from {SILVER_TABLE}")
-        
-        # Read from Silver table
-        df = spark.read.table(SILVER_TABLE)
-        log_info(f"Successfully read {df.count()} records from Silver table")
-        
-        # Group by event_date and count records
-        df_aggregated = df.groupBy("event_date") \
-            .agg(count("*").alias("total")) \
-            .select("event_date", "total")
-        
-        log_info(f"Successfully aggregated into {df_aggregated.count()} metric records")
-        
-        # Write to Iceberg Gold table
-        df_aggregated.writeTo(GOLD_TABLE) \
-            .using("iceberg") \
-            .mode("overwrite") \
-            .saveAsTable(GOLD_TABLE)
-        
-        log_info(f"Successfully wrote metrics to Gold table: {GOLD_TABLE}")
-        
-    except Exception as e:
-        log_error(f"Error in Gold layer aggregation: {str(e)}")
-        raise
+if __name__ == "__main__":
+    spark = get_spark()
+    run(spark)
