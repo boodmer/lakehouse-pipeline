@@ -1,0 +1,2 @@
+pyspark==3.5.8
+prefect==2.20.25
