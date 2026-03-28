@@ -2,6 +2,12 @@
 Spark configuration settings
 """
 
+import os
+
+# Spark Master URL - read from environment variable
+# Options: "local[*]" (single machine), "spark://master:7077" (standalone), "yarn", "k8s://..."
+SPARK_MASTER = os.getenv("SPARK_MASTER", "local[*]")
+
 # Shuffle settings
 SHUFFLE_PARTITIONS = 200
 
@@ -22,6 +28,7 @@ POSTGRES_JARS = [
 ALL_JARS = ICEBERG_JARS + MINIO_JARS + POSTGRES_JARS
 
 SPARK_CONFIG = {
+    "spark.master": SPARK_MASTER,
     "spark.sql.shuffle.partitions": SHUFFLE_PARTITIONS,
     "spark.jars.packages": ",".join(ALL_JARS),
 }
