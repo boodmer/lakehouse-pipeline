@@ -1,37 +1,50 @@
-# Lakehouse Pipeline (PySpark + Iceberg + MinIO)
+# Lakehouse Pipeline (PySpark + Iceberg + MinIO + Prefect)
 
-A simple, production-ready lakehouse pipeline using **Medallion Architecture (Bronze → Silver → Gold)** built with:
+A clean, minimal, and production-ready **lakehouse pipeline** using **Medallion Architecture (Bronze → Silver → Gold)**.
 
-* PySpark
-* Apache Iceberg
-* MinIO (S3-compatible storage)
-* PostgreSQL (serving layer)
-* Airflow (orchestration)
+---
+
+## 🚀 Stack
+
+* **PySpark** — data processing
+* **Apache Iceberg** — table format (ACID, schema evolution)
+* **MinIO (S3)** — object storage
+* **PostgreSQL** — serving layer
+* **Prefect 2.x** — orchestration
+* **Spark Cluster** — execution (`spark://spark-master:7077`)
 
 ---
 
 ## 🧱 Architecture
 
+```id="arch1"
+Prefect Server (UI / Scheduler)
+        ↓
+Prefect Worker (runs your code)
+        ↓
+PySpark (connects to Spark cluster)
+        ↓
+Iceberg Tables on MinIO
+        ↓
+PostgreSQL (serving)
 ```
-Raw Data → Bronze → Silver → Gold → Postgres
-```
-
-* **Bronze**: raw ingestion (no transformation)
-* **Silver**: cleaned + deduplicated data
-* **Gold**: aggregated, business-ready data
-* **Serving**: pushed to PostgreSQL for analytics
 
 ---
 
 ## 📁 Project Structure
 
-```
+```id="struct1"
 lakehouse-pipeline/
 │
 ├── configs/
 │   ├── spark_config.py
 │   ├── iceberg_config.py
 │   └── minio_config.py
+│
+├── utils/
+│   ├── spark_session.py
+│   ├── schema_registry.py
+│   └── logger.py
 │
 ├── jobs/
 │   ├── bronze/
@@ -43,10 +56,8 @@ lakehouse-pipeline/
 │   └── serving/
 │       └── push_to_postgres.py
 │
-├── utils/
-│   ├── spark_session.py
-│   ├── schema_registry.py
-│   └── logger.py
+├── flows/
+│   └── lakehouse_flow.py
 │
 ├── requirements.txt
 └── README.md
@@ -54,18 +65,52 @@ lakehouse-pipeline/
 
 ---
 
+## 🧠 Medallion Layers
+
+### 🥉 Bronze
+
+* Raw ingestion from MinIO
+* No transformations
+
+### 🥈 Silver
+
+* Deduplication
+* Data cleaning
+* Basic filtering
+
+### 🥇 Gold
+
+* Aggregations
+* Business metrics
+
+### 📦 Serving
+
+* Load Gold data into PostgreSQL
+
+---
+
 ## ⚙️ Configuration
+
+### Spark Cluster
+
+```text
+spark://spark-master:7077
+```
 
 ### MinIO
 
-* Endpoint: `http://minio:9000`
-* Access Key: `minioadmin`
-* Secret Key: `minioadmin`
+```text
+http://minio:9000
+access_key: minioadmin
+secret_key: minioadmin
+```
 
 ### Iceberg
 
-* Catalog: `my_catalog`
-* Warehouse: `s3a://lakehouse/warehouse`
+```text
+catalog: my_catalog
+warehouse: s3a://lakehouse/warehouse
+```
 
 ---
 
@@ -73,7 +118,7 @@ lakehouse-pipeline/
 
 All tables are defined in:
 
-```
+```text
 utils/schema_registry.py
 ```
 
@@ -90,9 +135,9 @@ Example:
 
 ---
 
-## 🚀 Running Jobs
+## ▶️ Running Jobs (Standalone)
 
-Each job is **standalone** and can be run independently:
+Each job can run independently:
 
 ```bash
 python jobs/bronze/ingest_raw.py
@@ -103,35 +148,62 @@ python jobs/serving/push_to_postgres.py
 
 ---
 
-## 🔄 Airflow Integration
+## 🔄 Prefect Orchestration
 
-Use `BashOperator` to orchestrate:
-
-```python
-bronze >> silver >> gold >> serve
-```
-
-Each task simply runs:
+### 1. Start Prefect Server
 
 ```bash
-python jobs/<layer>/<job>.py
+prefect server start
 ```
 
 ---
 
-## 🧠 Design Principles
+### 2. Start Prefect Worker
 
-* Simple and readable (no over-engineering)
-* Each job = one responsibility
-* Centralized configuration
-* Domain-based table registry
-* Airflow handles orchestration (not logic)
+```bash
+prefect worker start
+```
 
 ---
 
-## 📦 Dependencies
+### 3. Deploy Flow
 
-Install:
+```bash
+prefect deployment build flows/lakehouse_flow.py:lakehouse_flow -n prod
+prefect deployment apply lakehouse_flow-deployment.yaml
+```
+
+---
+
+### 4. Run Pipeline
+
+```bash
+prefect deployment run lakehouse_flow/prod
+```
+
+---
+
+## 🧠 How Prefect Works
+
+```id="prefect-flow"
+Prefect Server (control plane)
+        ↓
+Worker polls for jobs
+        ↓
+Worker executes flow
+        ↓
+Flow runs Spark jobs
+        ↓
+Results stored in Iceberg / Postgres
+```
+
+* Server = orchestration & UI
+* Worker = executes your code
+* Spark = executes computation
+
+---
+
+## 📦 Installation
 
 ```bash
 pip install -r requirements.txt
@@ -139,35 +211,42 @@ pip install -r requirements.txt
 
 ---
 
-## ⚠️ Notes
+## ⚠️ Compatibility
 
-* Current mode uses `createOrReplace()` (full overwrite)
-* Suitable for development and small workloads
-* For production, consider:
+* Python: **3.8**
+* Prefect: **2.x only**
 
-  * incremental loads (MERGE INTO)
-  * partition optimization
-  * file compaction
+```txt
+prefect>=2.14,<3.0
+```
 
 ---
 
-## 🔥 Next Improvements (Optional)
+## ⚠️ Notes
 
-* Incremental processing (Iceberg MERGE)
-* Partition evolution
+* Current pipeline uses **full overwrite (`createOrReplace`)**
+* Suitable for development / small workloads
+
+---
+
+## 🔥 Future Improvements
+
+* Incremental processing (Iceberg MERGE INTO)
+* Partition optimization
 * Data validation layer
-* Docker setup (Spark + MinIO + Postgres + Airflow)
-* Monitoring & logging
+* Dockerized worker
+* Prefect deployments with scheduling
 
 ---
 
 ## ✅ Summary
 
-This project provides a **clean, minimal lakehouse pipeline** that is:
+This project provides:
 
-* Easy to understand
-* Easy to extend
-* Ready for orchestration with Airflow
-* Built with modern data stack (Iceberg + S3 + Spark)
+* Clean Medallion architecture
+* Prefect-based orchestration
+* Spark cluster execution
+* Iceberg lakehouse storage
+* Simple, scalable, production-ready structure
 
 ---
